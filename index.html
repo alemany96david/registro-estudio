@@ -1,0 +1,542 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#f6f7f8">
+  <title>Horas de estudio</title>
+  <style>
+    :root {
+      color-scheme: light;
+      --background: #f6f7f8;
+      --surface: #fff;
+      --text: #192325;
+      --muted: #647174;
+      --line: #e2e6e7;
+      --green: #18764b;
+      --red: #b83239;
+      --radius: 16px;
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+    }
+    * { box-sizing: border-box; }
+    html { min-height: 100%; }
+    body {
+      margin: 0;
+      min-height: 100vh;
+      min-height: 100dvh;
+      background: var(--background);
+      color: var(--text);
+      -webkit-tap-highlight-color: transparent;
+    }
+    button {
+      font: inherit;
+      cursor: pointer;
+      touch-action: manipulation;
+      border: 0;
+      color: inherit;
+    }
+    button:focus-visible { outline: 3px solid #477cbe; outline-offset: 3px; }
+    button:disabled { cursor: default; opacity: .48; }
+    [hidden] { display: none !important; }
+    .app {
+      width: 100%;
+      max-width: 580px;
+      margin: 0 auto;
+      min-height: 100vh;
+      min-height: 100dvh;
+      padding: calc(24px + env(safe-area-inset-top, 0px))
+        max(20px, env(safe-area-inset-right, 0px))
+        calc(104px + env(safe-area-inset-bottom, 0px))
+        max(20px, env(safe-area-inset-left, 0px));
+      display: flex;
+      flex-direction: column;
+    }
+    header h1 { font-size: 1.25rem; margin: 0; font-weight: 720; letter-spacing: -.025em; }
+    main { flex: 1; display: flex; flex-direction: column; min-width: 0; }
+    .timer-panel { flex: 1; display: flex; align-items: center; justify-content: center; padding: 48px 0 56px; }
+    .timer-content { width: 100%; max-width: 420px; text-align: center; }
+    .timer {
+      font-size: clamp(2.4rem, 12vw, 4.65rem);
+      line-height: 1.16;
+      font-weight: 650;
+      letter-spacing: -.055em;
+      font-variant-numeric: tabular-nums;
+      white-space: nowrap;
+      margin: 0 0 32px;
+    }
+    .action {
+      width: 100%;
+      min-height: 62px;
+      border-radius: 14px;
+      background: var(--green);
+      color: #fff;
+      font-size: 1.12rem;
+      font-weight: 680;
+      padding: 16px;
+    }
+    .action.stop { background: var(--red); }
+    .action:not(:disabled):active { filter: brightness(.91); }
+    .today {
+      margin-top: 40px;
+      border-top: 1px solid var(--line);
+      padding-top: 24px;
+      display: grid;
+      gap: 7px;
+    }
+    .caption { color: var(--muted); font-size: .88rem; font-weight: 500; }
+    .today strong { font-size: 1.65rem; font-weight: 670; font-variant-numeric: tabular-nums; }
+    .tabs {
+      position: fixed;
+      z-index: 1;
+      bottom: 0;
+      left: 0;
+      width: 100%;
+      background: var(--surface);
+      border-top: 1px solid var(--line);
+      padding: 10px max(16px, env(safe-area-inset-right, 0px))
+        calc(10px + env(safe-area-inset-bottom, 0px))
+        max(16px, env(safe-area-inset-left, 0px));
+    }
+    .tab-inner { max-width: 540px; margin: 0 auto; display: flex; gap: 8px; }
+    .tab {
+      flex: 1;
+      min-width: 0;
+      min-height: 54px;
+      padding: 10px 6px;
+      border-radius: 12px;
+      background: transparent;
+      color: var(--muted);
+      font-size: .91rem;
+      font-weight: 650;
+      display: grid;
+      justify-items: center;
+      align-content: center;
+      gap: 4px;
+    }
+    .tab[aria-selected="true"] { background: #e7f2eb; color: #17613e; }
+    .tab svg { width: 22px; height: 22px; stroke: currentColor; fill: none; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
+    .history-panel { padding: 32px 0 12px; }
+    .summary { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
+    .summary-card {
+      background: var(--surface);
+      border: 1px solid var(--line);
+      border-radius: var(--radius);
+      padding: 16px 13px;
+      min-width: 0;
+      display: grid;
+      gap: 9px;
+    }
+    .summary-card strong { font-size: clamp(1.05rem, 4.5vw, 1.4rem); font-variant-numeric: tabular-nums; font-weight: 690; overflow-wrap: anywhere; }
+    .month-nav { display: grid; grid-template-columns: 44px 1fr 44px; align-items: center; gap: 8px; margin: 25px 0 12px; }
+    .month-nav h2 { margin: 0; font-size: 1.04rem; text-align: center; text-transform: capitalize; }
+    .arrow { min-height: 44px; border-radius: 12px; background: var(--surface); border: 1px solid var(--line); display: grid; place-items: center; }
+    .arrow svg { width: 18px; height: 18px; stroke: currentColor; fill: none; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+    .days { list-style: none; padding: 0; margin: 0; border: 1px solid var(--line); border-radius: var(--radius); background: var(--surface); overflow: hidden; }
+    .day { padding: 16px 14px; display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 9px 10px; align-items: center; }
+    .day + .day { border-top: 1px solid var(--line); }
+    .date { font-size: .93rem; font-weight: 620; text-transform: capitalize; min-width: 0; overflow-wrap: anywhere; }
+    .duration { font-size: .9rem; font-variant-numeric: tabular-nums; font-weight: 650; white-space: nowrap; }
+    .track { grid-column: 1 / -1; height: 7px; background: #e9eeeb; border-radius: 99px; overflow: hidden; }
+    .bar { height: 100%; background: #438d64; border-radius: inherit; }
+    .empty { color: var(--muted); text-align: center; padding: 32px 15px; font-size: .93rem; }
+    .error { border: 1px solid #efb9b9; border-radius: 12px; background: #fff1f1; color: #85252b; padding: 12px; margin: 14px 0 0; font-size: .9rem; }
+    @media (max-width: 340px) {
+      .app { padding-left: max(14px, env(safe-area-inset-left, 0px)); padding-right: max(14px, env(safe-area-inset-right, 0px)); }
+      .timer { font-size: 12vw; }
+      .summary-card { padding: 12px 9px; }
+      .day { padding: 14px 10px; }
+    }
+    @media (max-height: 450px) and (orientation: landscape) {
+      .timer-panel { padding: 24px 0; }
+      .timer { margin-bottom: 18px; font-size: 3.2rem; }
+      .today { margin-top: 20px; padding-top: 14px; }
+    }
+  </style>
+</head>
+<body>
+  <div class="app">
+    <header><h1>Horas de estudio</h1></header>
+    <p class="error" id="error" role="alert" hidden></p>
+    <main>
+      <section id="timer-panel" class="timer-panel" role="tabpanel" aria-labelledby="timer-tab">
+        <div class="timer-content">
+          <div class="timer" id="timer" role="timer" aria-label="Tiempo de la sesión">00:00:00</div>
+          <button type="button" class="action" id="toggle-study" disabled>Iniciar estudio</button>
+          <div class="today">
+            <span class="caption">Estudiado hoy</span>
+            <strong id="today-total">0 h 0 min</strong>
+          </div>
+        </div>
+      </section>
+
+      <section id="history-panel" class="history-panel" role="tabpanel" aria-labelledby="history-tab" hidden>
+        <div class="summary">
+          <div class="summary-card">
+            <span class="caption">Esta semana</span>
+            <strong id="week-total">0 h 0 min</strong>
+          </div>
+          <div class="summary-card">
+            <span class="caption" id="month-caption">Este mes</span>
+            <strong id="month-total">0 h 0 min</strong>
+          </div>
+        </div>
+        <div class="month-nav">
+          <button type="button" class="arrow" id="previous-month" aria-label="Mes anterior">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m15 18-6-6 6-6"/></svg>
+          </button>
+          <h2 id="month-title" aria-live="polite"></h2>
+          <button type="button" class="arrow" id="next-month" aria-label="Mes siguiente">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m9 18 6-6-6-6"/></svg>
+          </button>
+        </div>
+        <ul id="days" class="days" aria-label="Horas de estudio por día"></ul>
+      </section>
+    </main>
+  </div>
+
+  <nav class="tabs" aria-label="Navegación principal">
+    <div class="tab-inner" role="tablist" aria-label="Pestañas">
+      <button type="button" class="tab" id="timer-tab" role="tab" aria-selected="true" aria-controls="timer-panel">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="14" r="8"/><path d="M12 14V9M9 2h6m-3 0v4m7 1 1-1"/></svg>
+        Cronómetro
+      </button>
+      <button type="button" class="tab" id="history-tab" role="tab" aria-selected="false" aria-controls="history-panel" tabindex="-1">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="5" width="18" height="16" rx="2"/><path d="M16 3v4M8 3v4M3 10h18"/><path d="M7 14h4m-4 3h7"/></svg>
+        Historial
+      </button>
+    </div>
+  </nav>
+
+  <script>
+    'use strict';
+
+    // Una sola clave mantiene la sesión activa y el historial en el mismo
+    // documento. Guardar la sesión y borrar la activa es una única escritura.
+    const STORAGE_KEY = 'horas-estudio.v1';
+    const $ = id => document.getElementById(id);
+    const ui = {
+      timer: $('timer'), toggle: $('toggle-study'), today: $('today-total'),
+      week: $('week-total'), month: $('month-total'), monthCaption: $('month-caption'),
+      monthTitle: $('month-title'), days: $('days'), prev: $('previous-month'),
+      next: $('next-month'), error: $('error'), timerTab: $('timer-tab'),
+      historyTab: $('history-tab'), timerPanel: $('timer-panel'), historyPanel: $('history-panel')
+    };
+
+    let state = null;
+    let busy = false;
+    let currentTab = 'timer';
+    let monthOffset = 0; // 0 = mes actual; -1 = mes anterior.
+    let selectedMonth = null;
+    let lastCurrentMonth = null;
+    let historySignature = '';
+
+    function validTime(value) {
+      return Number.isSafeInteger(value) && value >= 0 && value <= 8640000000000000;
+    }
+
+    function readState() {
+      const raw = localStorage.getItem(STORAGE_KEY);
+      if (raw === null) return { version: 1, active: null, sessions: [] };
+      const data = JSON.parse(raw);
+      if (!data || data.version !== 1 || !Array.isArray(data.sessions) ||
+          !(data.active === null || (data.active && typeof data.active.id === 'string' &&
+             validTime(data.active.start)))) {
+        throw new Error('Formato de almacenamiento desconocido');
+      }
+      const seen = new Set();
+      for (const session of data.sessions) {
+        if (!session || typeof session.id !== 'string' || seen.has(session.id) ||
+            !validTime(session.start) || !validTime(session.end) ||
+            session.end < session.start || session.duration !== session.end - session.start) {
+          throw new Error('Historial no válido');
+        }
+        seen.add(session.id);
+      }
+      // Nunca se sobrescribe silenciosamente un historial que no se puede leer.
+      return data;
+    }
+
+    function saveState(nextState) {
+      localStorage.setItem(STORAGE_KEY, JSON.stringify(nextState));
+      state = nextState; // La interfaz solo cambia tras guardar correctamente.
+      historySignature = '';
+    }
+
+    function showError(message) {
+      ui.error.textContent = message;
+      ui.error.hidden = false;
+    }
+
+    function clearError() {
+      ui.error.hidden = true;
+      ui.error.textContent = '';
+    }
+
+    function refreshState() {
+      try {
+        state = readState();
+        historySignature = '';
+        clearError();
+      } catch {
+        state = null;
+        showError('No se han podido leer los datos guardados. Comprueba que el navegador permite el almacenamiento local.');
+      }
+      render();
+    }
+
+    function newId() {
+      return globalThis.crypto && typeof crypto.randomUUID === 'function'
+        ? crypto.randomUUID()
+        : Date.now().toString(36) + '-' + Math.random().toString(36).slice(2);
+    }
+
+    // Date.now() es la fuente de tiempo; el intervalo solo refresca la pantalla.
+    // Si Safari suspende la página, el contador se recupera al volver a abrirla.
+    function elapsed(now) {
+      return state && state.active ? Math.max(0, now - state.active.start) : 0;
+    }
+
+    function formatClock(ms) {
+      const seconds = Math.floor(ms / 1000);
+      const h = Math.floor(seconds / 3600);
+      const m = Math.floor(seconds / 60) % 60;
+      const s = seconds % 60;
+      return [h, m, s].map(n => String(n).padStart(2, '0')).join(':');
+    }
+
+    function formatDuration(ms) {
+      const minutes = Math.floor(Math.max(0, ms) / 60000);
+      return Math.floor(minutes / 60) + ' h ' + minutes % 60 + ' min';
+    }
+
+    // Los límites se construyen como fechas del calendario local, no sumando
+    // 24 horas: así se respetan los cambios de hora y las medianoches.
+    function dayStart(date) {
+      return new Date(date.getFullYear(), date.getMonth(), date.getDate()).getTime();
+    }
+    function nextDay(date) {
+      return new Date(date.getFullYear(), date.getMonth(), date.getDate() + 1).getTime();
+    }
+    function weekStart(date) {
+      const mondayOffset = (date.getDay() + 6) % 7;
+      return new Date(date.getFullYear(), date.getMonth(), date.getDate() - mondayOffset);
+    }
+    function monthStart(date, offset = 0) {
+      return new Date(date.getFullYear(), date.getMonth() + offset, 1);
+    }
+    function monthIndex(date) {
+      return date.getFullYear() * 12 + date.getMonth();
+    }
+
+    function intervals(now) {
+      if (!state) return [];
+      const list = state.sessions.map(s => ({ start: s.start, end: s.end }));
+      if (state.active && now > state.active.start &&
+          !state.sessions.some(s => s.id === state.active.id)) {
+        list.push({ start: state.active.start, end: now });
+      }
+      return list;
+    }
+
+    // Intersección de cada sesión con el intervalo que se está consultando.
+    // No se redondean las sesiones individuales: se suman los milisegundos.
+    function totalBetween(list, start, end) {
+      return list.reduce((sum, s) => sum + Math.max(0, Math.min(s.end, end) - Math.max(s.start, start)), 0);
+    }
+
+    function groupedDays(list, start, end) {
+      const rows = [];
+      let cursor = start;
+      while (cursor < end) {
+        const date = new Date(cursor);
+        const following = nextDay(date);
+        const total = totalBetween(list, cursor, Math.min(end, following));
+        if (total > 0) rows.push({ date, total });
+        cursor = following;
+      }
+      return rows.reverse();
+    }
+
+    const monthFormatter = new Intl.DateTimeFormat('es-ES', { month: 'long', year: 'numeric' });
+    const dayFormatter = new Intl.DateTimeFormat('es-ES', { weekday: 'long', day: 'numeric', month: 'short' });
+
+    function renderHistory(now, list) {
+      const date = new Date(now);
+      const currentMonth = monthIndex(date);
+      // Si cambia el mes mientras la aplicación está abierta, seguir en el
+      // mes actual o conservar el mes histórico elegido por el usuario.
+      if (lastCurrentMonth !== currentMonth) {
+        if (monthOffset === 0 || !selectedMonth) selectedMonth = monthStart(date);
+        monthOffset = monthIndex(selectedMonth) - currentMonth;
+        if (monthOffset > 0) { monthOffset = 0; selectedMonth = monthStart(date); }
+        lastCurrentMonth = currentMonth;
+      }
+      const first = monthStart(date, monthOffset);
+      selectedMonth = first;
+      const end = monthStart(first, 1).getTime();
+      const monday = weekStart(date);
+      const nextMonday = new Date(monday.getFullYear(), monday.getMonth(), monday.getDate() + 7);
+      const week = totalBetween(list, monday.getTime(), nextMonday.getTime());
+      const month = totalBetween(list, first.getTime(), end);
+      ui.week.textContent = formatDuration(week);
+      ui.month.textContent = formatDuration(month);
+      ui.monthCaption.textContent = monthOffset === 0 ? 'Este mes' : 'Mes consultado';
+      ui.monthTitle.textContent = monthFormatter.format(first);
+      ui.next.disabled = monthOffset === 0;
+
+      // No reconstruir la lista si los valores visibles no han variado.
+      const rows = groupedDays(list, first.getTime(), end);
+      const max = rows.reduce((largest, row) => Math.max(largest, row.total), 0);
+      const signature = first.getTime() + '|' + rows.map(row =>
+        row.date.getTime() + ':' + Math.floor(row.total / 60000) + ':' +
+        Math.round(row.total / max * 1000)).join('|');
+      if (signature === historySignature) return;
+      historySignature = signature;
+      ui.days.replaceChildren();
+
+      if (!rows.length) {
+        const empty = document.createElement('li');
+        empty.className = 'empty';
+        empty.textContent = 'No hay horas registradas en este mes.';
+        ui.days.append(empty);
+        return;
+      }
+
+      // La barra más larga representa el día con más estudio del mes visible.
+      for (const row of rows) {
+        const li = document.createElement('li');
+        li.className = 'day';
+        const label = document.createElement('time');
+        label.className = 'date';
+        const d = row.date;
+        label.dateTime = [d.getFullYear(), String(d.getMonth() + 1).padStart(2, '0'),
+          String(d.getDate()).padStart(2, '0')].join('-');
+        label.textContent = dayFormatter.format(d);
+        const duration = document.createElement('span');
+        duration.className = 'duration';
+        duration.textContent = formatDuration(row.total);
+        const track = document.createElement('div');
+        track.className = 'track';
+        track.setAttribute('aria-hidden', 'true');
+        const bar = document.createElement('div');
+        bar.className = 'bar';
+        bar.style.width = (row.total / max * 100) + '%';
+        track.append(bar);
+        li.append(label, duration, track);
+        ui.days.append(li);
+      }
+    }
+
+    function render() {
+      const now = Date.now();
+      const date = new Date(now);
+      const active = Boolean(state && state.active);
+      ui.timer.textContent = formatClock(elapsed(now));
+      ui.toggle.textContent = active ? 'Parar estudio' : 'Iniciar estudio';
+      ui.toggle.classList.toggle('stop', active);
+      ui.toggle.disabled = !state || busy;
+      const list = intervals(now);
+      ui.today.textContent = state ? formatDuration(totalBetween(list, dayStart(date), nextDay(date))) : '—';
+      if (currentTab === 'history') renderHistory(now, list);
+    }
+
+    // Capturar la intención y el ID de la sesión antes de cualquier espera:
+    // una doble pulsación o una pestaña desactualizada no debe invertir la acción.
+    async function toggleStudy() {
+      if (busy || !state) return;
+      const intendedActive = state.active;
+      busy = true;
+      render();
+      const change = () => {
+        const latest = readState();
+        state = latest;
+        const now = Date.now();
+        if (intendedActive) {
+          if (!latest.active || latest.active.id !== intendedActive.id) return;
+          const active = latest.active;
+          if (now < active.start) {
+            throw new Error('clock');
+          }
+          // Una sesión se guarda como máximo una vez, identificada por su ID.
+          const sessions = latest.sessions.some(s => s.id === active.id)
+            ? latest.sessions
+            : [...latest.sessions, { id: active.id, start: active.start, end: now, duration: now - active.start }];
+          saveState({ version: 1, active: null, sessions });
+        } else {
+          if (latest.active) return;
+          saveState({ version: 1, active: { id: newId(), start: now }, sessions: latest.sessions });
+        }
+      };
+      try {
+        // Web Locks, cuando está disponible, serializa operaciones de pestañas
+        // distintas. En otros navegadores se relee justo antes de escribir.
+        if (navigator.locks && typeof navigator.locks.request === 'function') {
+          await navigator.locks.request(STORAGE_KEY, change);
+        } else {
+          change();
+        }
+        clearError();
+      } catch (error) {
+        showError(error.message === 'clock'
+          ? 'La hora del dispositivo es anterior al inicio del estudio. Corrígela y vuelve a parar la sesión.'
+          : 'No se ha podido guardar el cambio. Los datos anteriores se mantienen. Inténtalo de nuevo.');
+      } finally {
+        busy = false;
+        render();
+      }
+    }
+
+    function selectTab(tab) {
+      currentTab = tab;
+      const timerSelected = tab === 'timer';
+      ui.timerPanel.hidden = !timerSelected;
+      ui.historyPanel.hidden = timerSelected;
+      ui.timerTab.setAttribute('aria-selected', String(timerSelected));
+      ui.historyTab.setAttribute('aria-selected', String(!timerSelected));
+      ui.timerTab.tabIndex = timerSelected ? 0 : -1;
+      ui.historyTab.tabIndex = timerSelected ? -1 : 0;
+      render();
+    }
+
+    function moveMonth(delta) {
+      const now = new Date(Date.now());
+      const next = monthIndex(selectedMonth || monthStart(now)) + delta;
+      monthOffset = Math.min(0, next - monthIndex(now));
+      selectedMonth = monthStart(now, monthOffset);
+      lastCurrentMonth = monthIndex(now);
+      historySignature = '';
+      render();
+    }
+
+    ui.toggle.addEventListener('click', toggleStudy);
+    ui.timerTab.addEventListener('click', () => selectTab('timer'));
+    ui.historyTab.addEventListener('click', () => selectTab('history'));
+    ui.prev.addEventListener('click', () => moveMonth(-1));
+    ui.next.addEventListener('click', () => moveMonth(1));
+
+    for (const tab of [ui.timerTab, ui.historyTab]) {
+      tab.addEventListener('keydown', event => {
+        if (!['ArrowLeft', 'ArrowRight', 'Home', 'End'].includes(event.key)) return;
+        event.preventDefault();
+        const target = event.key === 'Home' ? 'timer' : event.key === 'End' ? 'history'
+          : currentTab === 'timer' ? 'history' : 'timer';
+        selectTab(target);
+        (target === 'timer' ? ui.timerTab : ui.historyTab).focus();
+      });
+    }
+
+    // pageshow también cubre la restauración desde la caché de navegación.
+    window.addEventListener('pageshow', refreshState);
+    window.addEventListener('focus', refreshState);
+    document.addEventListener('visibilitychange', () => {
+      if (!document.hidden) refreshState();
+    });
+    window.addEventListener('storage', event => {
+      if (event.key === STORAGE_KEY || event.key === null) refreshState();
+    });
+
+    refreshState();
+    setInterval(render, 500);
+  </script>
+</body>
+</html>
