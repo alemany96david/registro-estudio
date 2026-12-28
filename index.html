@@ -115,7 +115,38 @@
     }
     .tab[aria-selected="true"] { background: #e7f2eb; color: #17613e; }
     .tab svg { width: 22px; height: 22px; stroke: currentColor; fill: none; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
-    .history-panel { padding: 32px 0 12px; }
+    .history-panel, .comments-panel { padding: 32px 0 12px; }
+    .pc-check {
+      grid-column: 1 / -1;
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      min-height: 44px;
+      font-size: .88rem;
+      color: var(--muted);
+      cursor: pointer;
+    }
+    .pc-check input { width: 21px; height: 21px; flex: 0 0 21px; margin: 0; accent-color: var(--green); }
+    .pc-check:has(input:checked) { color: #17613e; }
+    .pc-check:has(input:disabled) { opacity: .67; cursor: default; }
+    .pc-partial { grid-column: 1 / -1; color: var(--muted); font-size: .82rem; margin-top: -7px; }
+    .comment-form { display: grid; gap: 10px; margin-bottom: 24px; }
+    .comment-form label { font-size: .94rem; font-weight: 650; }
+    .comment-form textarea {
+      width: 100%; min-height: 116px; padding: 14px; resize: vertical;
+      border: 1px solid var(--line); border-radius: 12px;
+      background: var(--surface); color: var(--text); font: inherit; font-size: 16px;
+      line-height: 1.5;
+    }
+    .comment-form textarea:focus { outline: 2px solid #477cbe; outline-offset: 2px; }
+    .comment-form .action { min-height: 50px; font-size: 1rem; }
+    .comments { display: grid; gap: 10px; list-style: none; padding: 0; margin: 0; }
+    .comment { background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius); padding: 14px; }
+    .comment-top { display: flex; justify-content: space-between; align-items: center; gap: 12px; }
+    .comment time { color: var(--muted); font-size: .82rem; }
+    .comment p { margin: 8px 0 0; white-space: pre-wrap; overflow-wrap: anywhere; line-height: 1.5; }
+    .delete-comment { flex: 0 0 44px; height: 44px; display: grid; place-items: center; border-radius: 10px; color: var(--red); background: #faeeee; }
+    .delete-comment svg { width: 19px; height: 19px; fill: none; stroke: currentColor; stroke-width: 1.7; stroke-linecap: round; stroke-linejoin: round; }
     .summary { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
     .summary-card {
       background: var(--surface);
@@ -191,6 +222,15 @@
         </div>
         <ul id="days" class="days" aria-label="Horas de estudio por día"></ul>
       </section>
+
+      <section id="comments-panel" class="comments-panel" role="tabpanel" aria-labelledby="comments-tab" hidden>
+        <form id="comment-form" class="comment-form">
+          <label for="comment-text">Nuevo comentario</label>
+          <textarea id="comment-text" placeholder="Anota lo que quieras recordar…" required></textarea>
+          <button type="submit" class="action" id="add-comment" disabled>Añadir comentario</button>
+        </form>
+        <ul id="comments" class="comments" aria-label="Comentarios guardados"></ul>
+      </section>
     </main>
   </div>
 
@@ -203,6 +243,10 @@
       <button type="button" class="tab" id="history-tab" role="tab" aria-selected="false" aria-controls="history-panel" tabindex="-1">
         <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="5" width="18" height="16" rx="2"/><path d="M16 3v4M8 3v4M3 10h18"/><path d="M7 14h4m-4 3h7"/></svg>
         Historial
+      </button>
+      <button type="button" class="tab" id="comments-tab" role="tab" aria-selected="false" aria-controls="comments-panel" tabindex="-1">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 3h14a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2H9l-6 3V5a2 2 0 0 1 2-2Z"/><path d="M7 8h10M7 12h7"/></svg>
+        Comentarios
       </button>
     </div>
   </nav>
@@ -219,7 +263,9 @@
       week: $('week-total'), month: $('month-total'), monthCaption: $('month-caption'),
       monthTitle: $('month-title'), days: $('days'), prev: $('previous-month'),
       next: $('next-month'), error: $('error'), timerTab: $('timer-tab'),
-      historyTab: $('history-tab'), timerPanel: $('timer-panel'), historyPanel: $('history-panel')
+      historyTab: $('history-tab'), timerPanel: $('timer-panel'), historyPanel: $('history-panel'),
+      commentsTab: $('comments-tab'), commentsPanel: $('comments-panel'), comments: $('comments'),
+      commentForm: $('comment-form'), commentText: $('comment-text'), addComment: $('add-comment')
     };
 
     let state = null;
@@ -229,6 +275,7 @@
     let selectedMonth = null;
     let lastCurrentMonth = null;
     let historySignature = '';
+    let commentsSignature = '';
 
     function validTime(value) {
       return Number.isSafeInteger(value) && value >= 0 && value <= 8640000000000000;
@@ -236,7 +283,7 @@
 
     function readState() {
       const raw = localStorage.getItem(STORAGE_KEY);
-      if (raw === null) return { version: 1, active: null, sessions: [] };
+      if (raw === null) return { version: 1, active: null, sessions: [], comments: [], transferred: {} };
       const data = JSON.parse(raw);
       if (!data || data.version !== 1 || !Array.isArray(data.sessions) ||
           !(data.active === null || (data.active && typeof data.active.id === 'string' &&
@@ -252,6 +299,27 @@
         }
         seen.add(session.id);
       }
+      // Compatibilidad hacia atrás: los datos de la primera versión no
+      // contienen comentarios ni marcas de transferencia al PC.
+      if (data.comments === undefined) data.comments = [];
+      if (data.transferred === undefined) data.transferred = {};
+      if (!Array.isArray(data.comments) || !data.transferred ||
+          typeof data.transferred !== 'object' || Array.isArray(data.transferred)) {
+        throw new Error('Comentarios o checklist no válidos');
+      }
+      const commentIds = new Set();
+      for (const comment of data.comments) {
+        if (!comment || typeof comment.id !== 'string' || commentIds.has(comment.id) ||
+            !validTime(comment.created) || typeof comment.text !== 'string') {
+          throw new Error('Comentario no válido');
+        }
+        commentIds.add(comment.id);
+      }
+      for (const [key, duration] of Object.entries(data.transferred)) {
+        if (!/^\d{4}-\d{2}-\d{2}$/.test(key) || !validTime(duration)) {
+          throw new Error('Checklist no válido');
+        }
+      }
       // Nunca se sobrescribe silenciosamente un historial que no se puede leer.
       return data;
     }
@@ -260,6 +328,7 @@
       localStorage.setItem(STORAGE_KEY, JSON.stringify(nextState));
       state = nextState; // La interfaz solo cambia tras guardar correctamente.
       historySignature = '';
+      commentsSignature = '';
     }
 
     function showError(message) {
@@ -276,6 +345,7 @@
       try {
         state = readState();
         historySignature = '';
+        commentsSignature = '';
         clearError();
       } catch {
         state = null;
@@ -357,6 +427,20 @@
       return rows.reverse();
     }
 
+    function localDateKey(date) {
+      return [date.getFullYear(), String(date.getMonth() + 1).padStart(2, '0'),
+        String(date.getDate()).padStart(2, '0')].join('-');
+    }
+
+    function dayTransfer(data, date, now) {
+      if (!data) return { saved: 0, transferred: 0, running: false, checked: false };
+      const start = dayStart(date), end = nextDay(date);
+      const saved = totalBetween(data.sessions, start, end);
+      const transferred = data.transferred[localDateKey(date)] || 0;
+      const running = Boolean(data.active && data.active.start < end && now >= start);
+      return { saved, transferred, running, checked: saved > 0 && saved === transferred && !running };
+    }
+
     const monthFormatter = new Intl.DateTimeFormat('es-ES', { month: 'long', year: 'numeric' });
     const dayFormatter = new Intl.DateTimeFormat('es-ES', { weekday: 'long', day: 'numeric', month: 'short' });
 
@@ -385,11 +469,13 @@
       ui.next.disabled = monthOffset === 0;
 
       // No reconstruir la lista si los valores visibles no han variado.
-      const rows = groupedDays(list, first.getTime(), end);
+      const rows = groupedDays(list, first.getTime(), end).map(row =>
+        ({ ...row, transfer: dayTransfer(state, row.date, now) }));
       const max = rows.reduce((largest, row) => Math.max(largest, row.total), 0);
       const signature = first.getTime() + '|' + rows.map(row =>
         row.date.getTime() + ':' + Math.floor(row.total / 60000) + ':' +
-        Math.round(row.total / max * 1000)).join('|');
+        Math.round(row.total / max * 1000) + ':' + row.transfer.saved + ':' +
+        row.transfer.transferred + ':' + row.transfer.running).join('|') + ':' + busy;
       if (signature === historySignature) return;
       historySignature = signature;
       ui.days.replaceChildren();
@@ -409,8 +495,7 @@
         const label = document.createElement('time');
         label.className = 'date';
         const d = row.date;
-        label.dateTime = [d.getFullYear(), String(d.getMonth() + 1).padStart(2, '0'),
-          String(d.getDate()).padStart(2, '0')].join('-');
+        label.dateTime = localDateKey(d);
         label.textContent = dayFormatter.format(d);
         const duration = document.createElement('span');
         duration.className = 'duration';
@@ -422,7 +507,27 @@
         bar.className = 'bar';
         bar.style.width = (row.total / max * 100) + '%';
         track.append(bar);
-        li.append(label, duration, track);
+        const checkLabel = document.createElement('label');
+        checkLabel.className = 'pc-check';
+        const check = document.createElement('input');
+        check.type = 'checkbox';
+        check.checked = row.transfer.checked;
+        check.disabled = !state || busy || row.transfer.running || row.transfer.saved === 0;
+        check.setAttribute('aria-label', 'Añadido a la aplicación del PC: ' + dayFormatter.format(d));
+        const checkText = document.createElement('span');
+        checkText.textContent = row.transfer.running ? 'Finaliza la sesión para marcar' : 'Añadido al PC';
+        check.addEventListener('change', () => {
+          const checked = check.checked;
+          changeTransfer(d, row.transfer.saved, checked);
+        });
+        checkLabel.append(check, checkText);
+        li.append(label, duration, track, checkLabel);
+        if (row.transfer.transferred > 0 && row.transfer.transferred < row.transfer.saved) {
+          const partial = document.createElement('span');
+          partial.className = 'pc-partial';
+          partial.textContent = 'Pendiente de añadir: ' + formatDuration(row.transfer.saved - row.transfer.transferred);
+          li.append(partial);
+        }
         ui.days.append(li);
       }
     }
@@ -438,7 +543,112 @@
       const list = intervals(now);
       ui.today.textContent = state ? formatDuration(totalBetween(list, dayStart(date), nextDay(date))) : '—';
       if (currentTab === 'history') renderHistory(now, list);
+      if (currentTab === 'comments') renderComments();
     }
+
+    // Todas las modificaciones releen los datos dentro del mismo bloqueo,
+    // preservando cronómetro, comentarios y checklist en una sola escritura.
+    async function modifyState(change) {
+      if (!state || busy) return false;
+      busy = true;
+      render();
+      let success = false;
+      const modify = () => {
+        const latest = readState();
+        state = latest;
+        const updated = change(latest);
+        if (updated) saveState(updated);
+        success = true;
+      };
+      try {
+        if (navigator.locks && typeof navigator.locks.request === 'function') {
+          await navigator.locks.request(STORAGE_KEY, modify);
+        } else {
+          modify();
+        }
+        clearError();
+      } catch (error) {
+        showError(error.message === 'changed'
+          ? 'El tiempo de este día ha cambiado. Comprueba el total y vuelve a marcarlo.'
+          : 'No se ha podido guardar el cambio. Los datos anteriores se mantienen. Inténtalo de nuevo.');
+      } finally {
+        busy = false;
+        historySignature = '';
+        commentsSignature = '';
+        render();
+      }
+      return success;
+    }
+
+    function changeTransfer(date, expectedTotal, checked) {
+      return modifyState(latest => {
+        const current = dayTransfer(latest, date, Date.now());
+        if (current.running || current.saved !== expectedTotal) throw new Error('changed');
+        const transferred = { ...latest.transferred };
+        const key = localDateKey(date);
+        // Guardamos la cantidad transferida, no solo un sí/no. Una nueva
+        // sesión vuelve a dejar pendiente el día y conserva el progreso previo.
+        if (checked) transferred[key] = current.saved;
+        else delete transferred[key];
+        return { ...latest, transferred };
+      });
+    }
+
+    const commentFormatter = new Intl.DateTimeFormat('es-ES', {
+      day: 'numeric', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit'
+    });
+
+    function renderComments() {
+      ui.addComment.disabled = !state || busy || !ui.commentText.value.trim();
+      ui.commentText.disabled = !state;
+      const comments = state ? state.comments : [];
+      const signature = JSON.stringify(comments);
+      if (signature === commentsSignature) return;
+      commentsSignature = signature;
+      ui.comments.replaceChildren();
+      if (!comments.length) {
+        const empty = document.createElement('li');
+        empty.className = 'empty';
+        empty.textContent = 'No hay comentarios guardados.';
+        ui.comments.append(empty);
+        return;
+      }
+      for (const comment of [...comments].reverse()) {
+        const li = document.createElement('li');
+        li.className = 'comment';
+        const top = document.createElement('div');
+        top.className = 'comment-top';
+        const date = document.createElement('time');
+        date.dateTime = new Date(comment.created).toISOString();
+        date.textContent = commentFormatter.format(comment.created);
+        const button = document.createElement('button');
+        button.type = 'button';
+        button.className = 'delete-comment';
+        button.setAttribute('aria-label', 'Borrar comentario del ' + commentFormatter.format(comment.created));
+        button.innerHTML = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h16M9 7V4h6v3m3 0-1 14H7L6 7m4 4v6m4-6v6"/></svg>';
+        button.addEventListener('click', () => {
+          if (window.confirm('¿Borrar este comentario?')) {
+            modifyState(latest => ({ ...latest, comments: latest.comments.filter(c => c.id !== comment.id) }));
+          }
+        });
+        const text = document.createElement('p');
+        text.textContent = comment.text;
+        top.append(date, button);
+        li.append(top, text);
+        ui.comments.append(li);
+      }
+    }
+
+    ui.commentText.addEventListener('input', renderComments);
+    ui.commentForm.addEventListener('submit', async event => {
+      event.preventDefault();
+      const text = ui.commentText.value.trim();
+      if (!text || busy || !state) return;
+      const comment = { id: newId(), created: Date.now(), text };
+      const saved = await modifyState(latest => ({ ...latest, comments: [...latest.comments, comment] }));
+      if (saved && ui.commentText.value.trim() === text) ui.commentText.value = '';
+      renderComments();
+    });
 
     // Capturar la intención y el ID de la sesión antes de cualquier espera:
     // una doble pulsación o una pestaña desactualizada no debe invertir la acción.
@@ -461,10 +671,10 @@
           const sessions = latest.sessions.some(s => s.id === active.id)
             ? latest.sessions
             : [...latest.sessions, { id: active.id, start: active.start, end: now, duration: now - active.start }];
-          saveState({ version: 1, active: null, sessions });
+          saveState({ ...latest, active: null, sessions });
         } else {
           if (latest.active) return;
-          saveState({ version: 1, active: { id: newId(), start: now }, sessions: latest.sessions });
+          saveState({ ...latest, active: { id: newId(), start: now } });
         }
       };
       try {
@@ -486,15 +696,20 @@
       }
     }
 
+    const tabs = [
+      { name: 'timer', button: ui.timerTab, panel: ui.timerPanel },
+      { name: 'history', button: ui.historyTab, panel: ui.historyPanel },
+      { name: 'comments', button: ui.commentsTab, panel: ui.commentsPanel }
+    ];
+
     function selectTab(tab) {
       currentTab = tab;
-      const timerSelected = tab === 'timer';
-      ui.timerPanel.hidden = !timerSelected;
-      ui.historyPanel.hidden = timerSelected;
-      ui.timerTab.setAttribute('aria-selected', String(timerSelected));
-      ui.historyTab.setAttribute('aria-selected', String(!timerSelected));
-      ui.timerTab.tabIndex = timerSelected ? 0 : -1;
-      ui.historyTab.tabIndex = timerSelected ? -1 : 0;
+      for (const item of tabs) {
+        const selected = item.name === tab;
+        item.panel.hidden = !selected;
+        item.button.setAttribute('aria-selected', String(selected));
+        item.button.tabIndex = selected ? 0 : -1;
+      }
       render();
     }
 
@@ -509,19 +724,18 @@
     }
 
     ui.toggle.addEventListener('click', toggleStudy);
-    ui.timerTab.addEventListener('click', () => selectTab('timer'));
-    ui.historyTab.addEventListener('click', () => selectTab('history'));
     ui.prev.addEventListener('click', () => moveMonth(-1));
     ui.next.addEventListener('click', () => moveMonth(1));
 
-    for (const tab of [ui.timerTab, ui.historyTab]) {
-      tab.addEventListener('keydown', event => {
+    for (const [index, item] of tabs.entries()) {
+      item.button.addEventListener('click', () => selectTab(item.name));
+      item.button.addEventListener('keydown', event => {
         if (!['ArrowLeft', 'ArrowRight', 'Home', 'End'].includes(event.key)) return;
         event.preventDefault();
-        const target = event.key === 'Home' ? 'timer' : event.key === 'End' ? 'history'
-          : currentTab === 'timer' ? 'history' : 'timer';
-        selectTab(target);
-        (target === 'timer' ? ui.timerTab : ui.historyTab).focus();
+        const target = event.key === 'Home' ? 0 : event.key === 'End' ? tabs.length - 1
+          : (index + (event.key === 'ArrowRight' ? 1 : -1) + tabs.length) % tabs.length;
+        selectTab(tabs[target].name);
+        tabs[target].button.focus();
       });
     }
 
